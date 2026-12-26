@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>태양계 · 달의 위상 관측소</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap');
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body {
+      font-family: 'Noto Sans KR', sans-serif;
+      background: radial-gradient(circle at 20% 20%, #1e293b 0%, #0f172a 45%, #020617 100%);
+      color: #f8fafc;
+      min-height: 100dvh;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow-x: hidden;
+    }
+
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%);
+      color: #020617;
+      box-shadow: 0 8px 20px rgba(56, 189, 248, 0.35);
+      transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+      box-shadow: 0 12px 24px rgba(56, 189, 248, 0.45);
+    }
+
+    .btn-primary:active {
+      transform: translateY(1px) scale(0.98);
+    }
+
+    .btn-secondary {
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      color: #e2e8f0;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(51, 65, 85, 0.9);
+    }
+
+    .btn-secondary:active {
+      transform: scale(0.97);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* 커스텀 슬라이더 */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #1e293b, #334155, #1e293b);
+      outline: none;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #fde047, #f59e0b);
+      border: 2px solid #fff7ed;
+      box-shadow: 0 0 12px rgba(250, 204, 21, 0.65);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="p-3 sm:p-5">
+  <!-- 메인 한 화면 관측소 컨테이너 -->
+  <main class="glass-panel relative w-full max-w-4xl rounded-3xl overflow-hidden flex flex-col">
+    <!-- 상단 헤더 -->
+    <header class="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3.5 border-b border-slate-700/60 bg-slate-900/50">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-amber-300 shadow-[0_0_10px_#fde047]"></span>
+          <h1 class="text-base sm:text-lg font-black tracking-tight text-sky-300">
+            태양계 · 달의 위상 관측소
+          </h1>
+        </div>
+        <p class="text-[11px] sm:text-xs text-slate-400 mt-0.5">
+          목표: 지구에서 <strong class="text-amber-200">보름달</strong>이 보이는 위치 찾기 (허용 오차 ±10°)
+        </p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="statusBadge" class="px-3 py-1 rounded-full text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-400/30">
+          대기 중
+        </span>
+        <button id="restartHeaderBtn" class="btn-secondary px-3 py-1.5 rounded-xl text-xs font-bold">
+          다시 시작
+        </button>
+      </div>
+    </header>
+
+    <!-- 중앙 2D 관측 캔버스 + 우측(모바일 하단) 지구에서 본 달 모양 패널 -->
+    <section class="relative grid grid-cols-1 md:grid-cols-12 gap-3 p-3 sm:p-5">
+      <!-- 우주 공전 궤도 캔버스 -->
+      <div class="md:col-span-8 relative rounded-2xl overflow-hidden border border-slate-700/70 bg-[#050b18] aspect-[4/3] md:aspect-auto md:min-h-[360px]">
+        <canvas id="orbitCanvas"></canvas>
+
+        <!-- 조작법 안내 배지 (화면 상시 표시) -->
+        <div class="pointer-events-none absolute top-2.5 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+          <span class="px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-600/50 text-slate-200">
+            🖱️ 달 드래그 · 🎚️ 슬라이더 · ⬅️➡️ 방향키
+          </span>
+          <span id="angleReadout" class="px-2.5 py-1 rounded-lg bg-slate-900/80 border border-amber-400/30 text-amber-200 font-bold tabular-nums">
+            현재 각도: 0°
+          </span>
+        </div>
+      </div>
+
+      <!-- 우측: 지구에서 관측한 달의 모양 & 조작 컨트롤 -->
+      <div class="md:col-span-4 flex flex-col justify-between gap-3">
+        <!-- 망원경 관측 창 -->
+        <div class="rounded-2xl border border-slate-700/70 bg-slate-900/70 p-4 flex flex-col items-center justify-center text-center flex-1">
+          <p class="text-xs font-bold text-sky-300 mb-2">🔭 지구에서 보이는 달의 모양</p>
+          <div class="w-32 h-32 sm:w-36 sm:h-36 rounded-full border border-slate-700 bg-[#030712] flex items-center justify-center shadow-inner">
+            <canvas id="phaseCanvas" class="rounded-full"></canvas>
+          </div>
+          <p id="phaseName" class="mt-3 text-base font-black text-amber-200">삭 (그믐)</p>
+          <p id="phaseHint" class="mt-1 text-xs text-slate-400">
+            달이 태양 쪽에 있어 보이지 않아요.
+          </p>
+        </div>
+
+        <!-- 조작 컨트롤 및 정답 확인 버튼 -->
+        <div class="rounded-2xl border border-slate-700/70 bg-slate-900/70 p-3.5 flex flex-col gap-3">
+          <div>
+            <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
+              <span>달 공전 위치 조절</span>
+              <span class="text-slate-300 font-bold">0° ~ 360°</span>
+            </div>
+            <input id="angleSlider" type="range" min="0" max="360" step="1" value="35" />
+          </div>
+
+          <button id="checkBtn" class="btn-primary w-full py-3 rounded-xl text-sm font-black">
+            이 위치로 관측 확정!
+          </button>
+        </div>
+      </div>
+
+      <!-- 시작 오버레이 -->
+      <div id="startOverlay" class="absolute inset-0 z-20 flex flex-col items-center justify-center text-center p-6 bg-slate-950/85 backdrop-blur-md">
+        <div class="px-3.5 py-1 rounded-full text-xs font-bold bg-amber-400/15 text-amber-200 border border-amber-300/35 mb-3">
+          핵심 과학 규칙 · 허용 오차 ±10°
+        </div>
+        <h2 class="text-2xl sm:text-3xl font-black text-white mb-2">
+          보름달을 찾아라!
+        </h2>
+        <p class="text-sm sm:text-base text-slate-300 max-w-md leading-relaxed mb-5">
+          달을 움직여 <strong class="text-amber-200">지구에서 보름달이 보이는 위치</strong>를 찾아보세요.<br />
+          지구에서 달이 태양 반대쪽에 있고 지구 그림자를 비켜가면 보름달이 보여요.
+        </p>
+        <div class="flex flex-wrap justify-center gap-2 text-xs text-slate-300 mb-6">
+          <span class="px-3 py-1.5 rounded-lg bg-slate-800/90 border border-slate-700">🖱️ 캔버스에서 달 드래그</span>
+          <span class="px-3 py-1.5 rounded-lg bg-slate-800/90 border border-slate-700">🎚️ 슬라이더 조절</span>
+          <span class="px-3 py-1.5 rounded-lg bg-slate-800/90 border border-slate-700">⬅️➡️ 방향키 · Enter 확인</span>
+        </div>
+        <button id="startBtn" class="btn-primary px-9 py-3.5 rounded-2xl text-base font-black">
+          관측 시작하기
+        </button>
+      </div>
+
+      <!-- 결과 오버레이 -->
+      <div id="resultOverlay" class="hidden absolute inset-0 z-20 flex flex-col items-center justify-center text-center p-6 bg-slate-950/85 backdrop-blur-md">
+        <div id="resultBadge" class="px-3.5 py-1 rounded-full text-xs font-bold mb-3"></div>
+        <h2 id="resultTitle" class="text-2xl sm:text-3xl font-black text-white mb-2"></h2>
+        <p id="resultDesc" class="text-sm sm:text-base text-slate-200 max-w-md leading-relaxed mb-4"></p>
+        <div class="px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-xs text-slate-300 mb-6">
+          내가 선택한 각도: <strong id="resultAngle" class="text-amber-200"></strong>
+          <span class="mx-2 text-slate-600">|</span>
+          정답 범위: <strong class="text-sky-300">170° ~ 190° (보통)</strong>
+        </div>
+        <div class="flex gap-2.5">
+          <button id="retryBtn" class="btn-primary px-7 py-3 rounded-2xl text-sm font-black">
+            다시 시작
+          </button>
+          <button id="continueBtn" class="btn-secondary px-5 py-3 rounded-2xl text-sm font-bold">
+            계속 관찰하기
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 하단 핵심 과학 요약 바 -->
+    <footer class="px-4 sm:px-6 py-2.5 border-t border-slate-700/60 bg-slate-900/50 text-[11px] sm:text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
+      <span>💡 원리: 태양빛은 왼쪽에서 오른쪽으로 비추며, 지구에서 바라본 달의 밝은 면 비율이 위상을 결정합니다.</span>
+      <span class="text-slate-300 font-medium">정답 기준: 태양 반대쪽(180°) ±10°</span>
+    </footer>
+  </main>
+
+  <script>
+    (() => {
+      // ===== DOM 요소 참조 =====
+      const orbitCanvas = document.getElementById('orbitCanvas');
+      const orbitCtx = orbitCanvas.getContext('2d');
+      const phaseCanvas = document.getElementById('phaseCanvas');
+      const phaseCtx = phaseCanvas.getContext('2d');
+
+      const angleSlider = document.getElementById('angleSlider');
+      const angleReadout = document.getElementById('angleReadout');
+      const phaseNameEl = document.getElementById('phaseName');
+      const phaseHintEl = document.getElementById('phaseHint');
+      const statusBadge = document.getElementById('statusBadge');
+
+      const startOverlay = document.getElementById('startOverlay');
+      const resultOverlay = document.getElementById('resultOverlay');
+      const resultBadge = document.getElementById('resultBadge');
+      const resultTitle = document.getElementById('resultTitle');
+      const resultDesc = document.getElementById('resultDesc');
+      const resultAngle = document.getElementById('resultAngle');
+
+      const startBtn = document.getElementById('startBtn');
+      const checkBtn = document.getElementById('checkBtn');
+      const retryBtn = document.getElementById('retryBtn');
+      const continueBtn = document.getElementById('continueBtn');
+      const restartHeaderBtn = document.getElementById('restartHeaderBtn');
+
+      // ===== 게임 상태 =====
+      // 각도 정의:
+      // 0°  = 왼쪽 (태양과 지구 사이, 삭)
+      // 90° = 위쪽 (상현달)
+      // 180°= 오른쪽 (태양 반대쪽, 보름달)
+      // 270°= 아래쪽 (하현달)
+      const TARGET_ANGLE = 180;
+      const TOLERANCE = 10; // 보통 난이도 (±10도)
+      const ECLIPSE_HALF_ANGLE = 3; // 정중앙(180° ±3°)은 지구 그림자에 가려지는 월식 구간
+
+      let moonAngleDeg = 35;
+      let gameState = 'ready'; // 'ready' | 'playing' | 'result'
+      let isDragging = false;
+
+      // 캔버스 논리 크기
+      let orbitW = 600;
+      let orbitH = 420;
+      let phaseSize = 140;
+
+      // 배경 별 데이터
+      const stars = Array.from({ length: 65 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        r: Math.random() * 1.4 + 0.4,
+        a: Math.random() * 0.65 + 0.25
+      }));
+
+      // 각도를 0~360 범위로 정규화
+      function normalizeAngle(deg) {
+        let a = deg % 360;
+        if (a < 0) a += 360;
+        return Math.round(a);
+      }
+
+      // 캔버스 고해상도 리사이즈
+      function resizeCanvases() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        const oRect = orbitCanvas.parentElement.getBoundingClientRect();
+        orbitW = Math.max(260, oRect.width);
+        orbitH = Math.max(240, oRect.height);
+        orbitCanvas.width = Math.round(orbitW * dpr);
+        orbitCanvas.height = Math.round(orbitH * dpr);
+        orbitCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const pRect = phaseCanvas.parentElement.getBoundingClientRect();
+        phaseSize = Math.max(100, Math.min(pRect.width, pRect.height) - 8);
+        phaseCanvas.style.width = `${phaseSize}px`;
+        phaseCanvas.style.height = `${phaseSize}px`;
+        phaseCanvas.width = Math.round(phaseSize * dpr);
+        phaseCanvas.height = Math.round(phaseSize * dpr);
+        phaseCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        drawAll();
+      }
+
+      // 현재 각도에 따른 달 위상 이름 및 설명
+      function getPhaseInfo(deg) {
+        const a = normalizeAngle(deg);
+        if (Math.abs(a - TARGET_ANGLE) <= ECLIPSE_HALF_ANGLE) {
+          return {
+            name: '개기월식 (지구 그림자)',
+            hint: '태양 반대쪽 정중앙이라 지구 그림자에 가려졌어요! 살짝 비켜가 보세요.'
+          };
+        }
+        if (a <= 15 || a >= 345) {
+          return { name: '삭 (그믐)', hint: '달이 태양 쪽에 있어 지구에서는 보이지 않아요.' };
+        }
+        if (a > 15 && a < 80) {
+          return { name: '초승달', hint: '오른쪽 가장자리만 가늘게 빛나기 시작해요.' };
+        }
+        if (a >= 80 && a <= 100) {
+          return { name: '상현달', hint: '태양과 90° 각도! 오른쪽 반달이 보여요.' };
+        }
+        if (a > 100 && a < 170) {
+          return { name: '상현망간의 달', hint: '보름달에 가까워지며 점점 더 밝아지고 있어요.' };
+        }
+        if (a >= 170 && a <= 190) {
+          return { name: '보름달 (망)', hint: '태양 반대쪽에서 밝은 면 전체가 보여요!' };
+        }
+        if (a > 190 && a < 260) {
+          return { name: '하현망간의 달', hint: '보름달에서 조금씩 왼쪽으로 기울어지고 있어요.' };
+        }
+        if (a >= 260 && a <= 280) {
+          return { name: '하현달', hint: '왼쪽 반쪽이 밝게 빛나는 반달이에요.' };
+        }
+        return { name: '그믐달', hint: '다시 태양 쪽으로 다가가며 가늘어지고 있어요.' };
+      }
+
+      // 공전 궤도(태양-지구-달) 캔버스 그리기
+      function drawOrbitScene() {
+        const ctx = orbitCtx;
+        ctx.clearRect(0, 0, orbitW, orbitH);
+
+        // 우주 배경
+        const bgGrad = ctx.createRadialGradient(orbitW * 0.55, orbitH * 0.5, 20, orbitW * 0.5, orbitH * 0.5, orbitW * 0.8);
+        bgGrad.addColorStop(0, '#0f1c3a');
+        bgGrad.addColorStop(1, '#040914');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, orbitW, orbitH);
+
+        // 별
+        for (const s of stars) {
+          ctx.fillStyle = `rgba(226, 232, 240, ${s.a})`;
+          ctx.beginPath();
+          ctx.arc(s.x * orbitW, s.y * orbitH, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 중심 좌표 (지구는 중앙보다 살짝 오른쪽)
+        const earthX = orbitW * 0.56;
+        const earthY = orbitH * 0.52;
+        const orbitR = Math.min(orbitW * 0.34, orbitH * 0.38);
+
+        // 왼쪽에서 오는 태양빛 화살표
+        const rayGrad = ctx.createLinearGradient(0, 0, orbitW * 0.55, 0);
+        rayGrad.addColorStop(0, 'rgba(253, 224, 71, 0.24)');
+        rayGrad.addColorStop(1, 'rgba(253, 224, 71, 0.0)');
+        ctx.fillStyle = rayGrad;
+        ctx.fillRect(0, 0, orbitW * 0.55, orbitH);
+
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.35)';
+        ctx.lineWidth = 2;
+        for (let i = -2; i <= 2; i++) {
+          const ry = earthY + i * (orbitR * 0.45);
+          ctx.beginPath();
+          ctx.moveTo(14, ry);
+          ctx.lineTo(orbitW * 0.16, ry);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(orbitW * 0.16 - 6, ry - 4);
+          ctx.lineTo(orbitW * 0.16, ry);
+          ctx.lineTo(orbitW * 0.16 - 6, ry + 4);
+          ctx.stroke();
+        }
+
+        // 왼쪽 태양 표시
+        const sunX = 12;
+        const sunY = earthY;
+        const sunGlow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 90);
+        sunGlow.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+        sunGlow.addColorStop(0.35, 'rgba(250, 204, 21, 0.55)');
+        sunGlow.addColorStop(1, 'rgba(250, 204, 21, 0)');
+        ctx.fillStyle = sunGlow;
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, 90, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 12px "Noto Sans KR", sans-serif';
+        ctx.fillText('태양빛 →', 16, earthY - orbitR * 0.98 > 42 ? earthY - orbitR * 0.98 : 54);
+
+        // 지구의 그림자 영역 (오른쪽 방향으로 은은하게 표시)
+        const shadowGrad = ctx.createLinearGradient(earthX, earthY, earthX + orbitR * 1.15, earthY);
+        shadowGrad.addColorStop(0, 'rgba(2, 6, 23, 0.72)');
+        shadowGrad.addColorStop(1, 'rgba(2, 6, 23, 0.08)');
+        ctx.fillStyle = shadowGrad;
+        ctx.beginPath();
+        ctx.moveTo(earthX, earthY - 18);
+        ctx.lineTo(earthX + orbitR * 1.25, earthY - 9);
+        ctx.lineTo(earthX + orbitR * 1.25, earthY + 9);
+        ctx.lineTo(earthX, earthY + 18);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
+        ctx.font = '11px "Noto Sans KR", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('지구 그림자', earthX + 26, earthY + 26);
+
+        // 달 공전 궤도
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+        ctx.setLineDash([6, 6]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(earthX, earthY, orbitR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 지구 그리기 (왼쪽 절반 밝음, 오른쪽 절반 어두움)
+        const earthR = 24;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(earthX, earthY, earthR, 0, Math.PI * 2);
+        ctx.clip();
+
+        // 낮(왼쪽)
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(earthX - earthR, earthY - earthR, earthR, earthR * 2);
+        // 밤(오른쪽)
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(earthX, earthY - earthR, earthR, earthR * 2);
+
+        // 대륙 느낌의 간단한 포인트
+        ctx.fillStyle = 'rgba(34, 197, 94, 0.55)';
+        ctx.beginPath();
+        ctx.arc(earthX - 8, earthY - 5, 6, 0, Math.PI * 2);
+        ctx.arc(earthX - 4, earthY + 8, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // 지구 테두리
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(earthX, earthY, earthR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'bold 12px "Noto Sans KR", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('지구', earthX, earthY + earthR + 18);
+
+        // 달 좌표 계산 (0° = 왼쪽, 시계 방향 회전)
+        const rad = (moonAngleDeg * Math.PI) / 180;
+        const moonX = earthX - Math.cos(rad) * orbitR;
+        const moonY = earthY - Math.sin(rad) * orbitR;
+
+        // 지구-달 시선 연결선
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(earthX, earthY);
+        ctx.lineTo(moonX, moonY);
+        ctx.stroke();
+
+        // 달 그리기 (우주에서 본 달은 항상 왼쪽 태양을 향한 면이 밝음)
+        const moonR = 16;
+        ctx.save();
+        ctx.shadowColor = 'rgba(254, 240, 138, 0.45)';
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
+        ctx.clip();
+
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(moonX - moonR, moonY - moonR, moonR, moonR * 2);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(moonX, moonY - moonR, moonR, moonR * 2);
+        ctx.restore();
+
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 12px "Noto Sans KR", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('달', moonX, moonY - moonR - 8);
+      }
+
+      // 지구에서 보이는 달의 위상(모양) 그리기
+      function drawMoonPhase() {
+        const ctx = phaseCtx;
+        const cx = phaseSize / 2;
+        const cy = phaseSize / 2;
+        const r = phaseSize * 0.4;
+
+        ctx.clearRect(0, 0, phaseSize, phaseSize);
+
+        // 어두운 달 바탕
+        ctx.fillStyle = '#111827';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 위상 계산: 0°(삭) -> 0, 90°(상현) -> 오른쪽 반달, 180°(보름) -> 전체, 270°(하현) -> 왼쪽 반달
+        const rad = (moonAngleDeg * Math.PI) / 180;
+        const cosVal = Math.cos(rad); // 1(삭) ~ -1(보름)
+        const isWaxing = moonAngleDeg <= 180; // 상현 방향 (오른쪽이 밝음)
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.clip();
+
+        // 밝은 면 그리기
+        ctx.fillStyle = Math.abs(normalizeAngle(moonAngleDeg) - TARGET_ANGLE) <= ECLIPSE_HALF_ANGLE
+          ? '#b45309'
+          : '#fef08a';
+        ctx.beginPath();
+        if (isWaxing) {
+          // 오른쪽 반원
+          ctx.arc(cx, cy, r, -Math.PI / 2, Math.PI / 2, false);
+        } else {
+          // 왼쪽 반원
+          ctx.arc(cx, cy, r, Math.PI / 2, -Math.PI / 2, false);
+        }
+        ctx.fill();
+
+        // 명암 경계(타원) 보정
+        const rx = Math.abs(cosVal) * r;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, r, 0, 0, Math.PI * 2);
+        if (cosVal > 0) {
+          // 초승달/그믐달 구간: 어두운 색으로 가림
+          ctx.fillStyle = '#111827';
+        } else {
+          // 보름달에 가까운 구간: 밝은 색으로 확장 (월식이면 붉은 그림자 톤)
+          ctx.fillStyle = Math.abs(normalizeAngle(moonAngleDeg) - TARGET_ANGLE) <= ECLIPSE_HALF_ANGLE
+            ? '#b45309'
+            : '#fef08a';
+        }
+        ctx.fill();
+        ctx.restore();
+
+        // 은은한 테두리
+        ctx.strokeStyle = 'rgba(254, 240, 138, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // 전체 UI 및 캔버스 업데이트
+      function drawAll() {
+        const angle = normalizeAngle(moonAngleDeg);
+        angleReadout.textContent = `현재 각도: ${angle}°`;
+        angleSlider.value = String(angle);
+
+        const info = getPhaseInfo(angle);
+        phaseNameEl.textContent = info.name;
+        phaseHintEl.textContent = info.hint;
+
+        drawOrbitScene();
+        drawMoonPhase();
+      }
+
+      // 포인터 좌표 -> 달 공전 각도 변환
+      function updateAngleFromPointer(clientX, clientY) {
+        const rect = orbitCanvas.getBoundingClientRect();
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+        const earthX = orbitW * 0.56;
+        const earthY = orbitH * 0.52;
+
+        // 0° = 왼쪽(-x), 시계 방향 회전
+        const dx = earthX - x;
+        const dy = earthY - y;
+        const rad = Math.atan2(dy, dx);
+        moonAngleDeg = normalizeAngle((rad * 180) / Math.PI);
+        drawAll();
+      }
+
+      // 관측 시작 / 다시 시작
+      function startGame() {
+        gameState = 'playing';
+        // 매 시작마다 정답과 겹치지 않는 임의의 위치에서 시작
+        moonAngleDeg = Math.floor(Math.random() * 110) + 15;
+        startOverlay.classList.add('hidden');
+        resultOverlay.classList.add('hidden');
+        statusBadge.textContent = '관측 중';
+        statusBadge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-400/30';
+        drawAll();
+      }
+
+      // 정답 판정 (허용 오차 ±10°, 단 180°±3° 지구 그림자/월식 제외)
+      function checkAnswer() {
+        if (gameState !== 'playing') return;
+
+        const angle = normalizeAngle(moonAngleDeg);
+        const diff = Math.abs(angle - TARGET_ANGLE);
+        const isEclipse = diff <= ECLIPSE_HALF_ANGLE;
+        const isCorrect = diff <= TOLERANCE && !isEclipse;
+
+        gameState = 'result';
+        resultAngle.textContent = `${angle}° (오차 ${diff}°)`;
+
+        if (isCorrect) {
+          resultBadge.textContent = '관측 성공!';
+          resultBadge.className = 'px-3.5 py-1 rounded-full text-xs font-bold mb-3 bg-emerald-500/20 text-emerald-300 border border-emerald-400/40';
+          resultTitle.textContent = '보름달을 정확히 찾았어요!';
+          resultDesc.textContent = '지구에서 달이 태양 반대쪽에 있고 지구 그림자를 비켜가면, 햇빛을 받은 밝은 면 전체가 보여 보름달이 됩니다.';
+          statusBadge.textContent = '성공';
+        } else if (isEclipse) {
+          resultBadge.textContent = '월식 발생!';
+          resultBadge.className = 'px-3.5 py-1 rounded-full text-xs font-bold mb-3 bg-amber-500/20 text-amber-300 border border-amber-400/40';
+          resultTitle.textContent = '지구 그림자에 가려졌어요!';
+          resultDesc.textContent = '달이 태양 정반대쪽(180°) 정중앙에 있으면 지구 그림자에 들어가 월식이 일어나요. 그림자를 살짝 비켜가서 보름달을 찾아보세요!';
+          statusBadge.textContent = '월식';
+        } else {
+          resultBadge.textContent = '아쉬워요!';
+          resultBadge.className = 'px-3.5 py-1 rounded-full text-xs font-bold mb-3 bg-rose-500/20 text-rose-300 border border-rose-400/40';
+          resultTitle.textContent = `지금은 '${getPhaseInfo(angle).name}' 위치예요`;
+          resultDesc.textContent = '보름달은 달이 태양의 정반대쪽(180°)에 있을 때 보여요. 다시 도전해서 ±10° 안에 맞춰 보세요!';
+          statusBadge.textContent = '재도전';
+        }
+
+        resultOverlay.classList.remove('hidden');
+      }
+
+      // ===== 이벤트 리스너 =====
+      startBtn.addEventListener('click', startGame);
+      retryBtn.addEventListener('click', startGame);
+      restartHeaderBtn.addEventListener('click', startGame);
+      checkBtn.addEventListener('click', checkAnswer);
+
+      continueBtn.addEventListener('click', () => {
+        gameState = 'playing';
+        resultOverlay.classList.add('hidden');
+        statusBadge.textContent = '관측 중';
+        statusBadge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-400/30';
+      });
+
+      angleSlider.addEventListener('input', (e) => {
+        moonAngleDeg = normalizeAngle(Number(e.target.value));
+        drawAll();
+      });
+
+      // 캔버스 드래그 조작 (마우스 + 터치 통합)
+      orbitCanvas.addEventListener('pointerdown', (e) => {
+        isDragging = true;
+        orbitCanvas.setPointerCapture(e.pointerId);
+        updateAngleFromPointer(e.clientX, e.clientY);
+      });
+
+      orbitCanvas.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        updateAngleFromPointer(e.clientX, e.clientY);
+      });
+
+      orbitCanvas.addEventListener('pointerup', (e) => {
+        isDragging = false;
+        orbitCanvas.releasePointerCapture(e.pointerId);
+      });
+
+      orbitCanvas.addEventListener('pointercancel', () => {
+        isDragging = false;
+      });
+
+      // 키보드 조작 (좌우 방향키, Enter 확인)
+      window.addEventListener('keydown', (e) => {
+        if (gameState !== 'playing') {
+          if (e.key === 'Enter' || e.key === ' ') {
+            startGame();
+            e.preventDefault();
+          }
+          return;
+        }
+
+        if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+          moonAngleDeg = normalizeAngle(moonAngleDeg - 3);
+          drawAll();
+          e.preventDefault();
+        } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+          moonAngleDeg = normalizeAngle(moonAngleDeg + 3);
+          drawAll();
+          e.preventDefault();
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          checkAnswer();
+          e.preventDefault();
+        }
+      });
+
+      window.addEventListener('resize', resizeCanvases);
+      window.onload = resizeCanvases;
+    })();
+  </script>
+</body>
+</html>
